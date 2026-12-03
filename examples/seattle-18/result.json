@@ -1,0 +1,692 @@
+[
+ {
+  "sheet": "003h",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": null,
+  "geom": 0.9984,
+  "comment": "new symbols",
+  "source": "drawn markup",
+  "rect": [
+   260,
+   577,
+   479,
+   649
+  ],
+  "tag": "003h_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": -0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "230",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "note 5 revised",
+  "source": "drawn markup",
+  "rect": [
+   74,
+   617,
+   234,
+   658
+  ],
+  "tag": "230_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.1
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "260c",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "revised titles",
+  "source": "drawn markup",
+  "rect": [
+   141,
+   325,
+   236,
+   355
+  ],
+  "tag": "260c_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "260c",
+  "n": 2,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "revised titles",
+  "source": "drawn markup",
+  "rect": [
+   364,
+   327,
+   460,
+   355
+  ],
+  "tag": "260c_2",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "266",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "typo on note 2 corrected",
+  "source": "drawn markup",
+  "rect": [
+   184,
+   501,
+   416,
+   528
+  ],
+  "tag": "266_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "283",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 0.999140154772141,
+  "comment": "previous note 12 removed",
+  "source": "drawn markup",
+  "rect": [
+   106,
+   537,
+   458,
+   562
+  ],
+  "tag": "283_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "286a",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "callout revised",
+  "source": "drawn markup",
+  "rect": [
+   198,
+   196,
+   285,
+   216
+  ],
+  "tag": "286a_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "286a",
+  "n": 2,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "callout revised",
+  "source": "drawn markup",
+  "rect": [
+   330,
+   314,
+   416,
+   333
+  ],
+  "tag": "286a_2",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "286a",
+  "n": 3,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "callout revised",
+  "source": "drawn markup",
+  "rect": [
+   177,
+   351,
+   436,
+   376
+  ],
+  "tag": "286a_3",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "286a",
+  "n": 4,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "callout revised",
+  "source": "drawn markup",
+  "rect": [
+   327,
+   401,
+   463,
+   426
+  ],
+  "tag": "286a_4",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "286a",
+  "n": 5,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "title revised",
+  "source": "drawn markup",
+  "rect": [
+   178,
+   521,
+   436,
+   546
+  ],
+  "tag": "286a_5",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "286a",
+  "n": 6,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "note revised",
+  "source": "drawn markup",
+  "rect": [
+   147,
+   576,
+   448,
+   597
+  ],
+  "tag": "286a_6",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "286a",
+  "n": 7,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "title revised",
+  "source": "drawn markup",
+  "rect": [
+   149,
+   645,
+   449,
+   673
+  ],
+  "tag": "286a_7",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "286a",
+  "n": 8,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "title revised",
+  "source": "drawn markup",
+  "rect": [
+   358,
+   703,
+   577,
+   747
+  ],
+  "tag": "286a_8",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "286b",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "2023 Edition City of Seattle Standard Plans for Municipal Construction",
+  "source": "drawn markup",
+  "rect": [
+   367,
+   702,
+   569,
+   745
+  ],
+  "tag": "286b_1",
+  "align": {
+   "scale": 1.0,
+   "dx": 0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "295a",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "City of Seattle",
+  "source": "drawn markup",
+  "rect": [
+   130,
+   688,
+   211,
+   715
+  ],
+  "tag": "295a_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "295b",
+  "n": 1,
+  "status": "EDIT FOUND - CHECK",
+  "text": 1.0,
+  "geom": 0.7105263157894737,
+  "comment": "",
+  "source": "drawn markup",
+  "rect": [
+   400,
+   82,
+   554,
+   133
+  ],
+  "tag": "295b_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "PARTIAL",
+  "why": "some of the marked area changed, not all"
+ },
+ {
+  "sheet": "295b",
+  "n": 2,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "City of Seattle",
+  "source": "drawn markup",
+  "rect": [
+   130,
+   688,
+   211,
+   715
+  ],
+  "tag": "295b_2",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "295c",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "City of Seattle",
+  "source": "drawn markup",
+  "rect": [
+   130,
+   688,
+   211,
+   715
+  ],
+  "tag": "295c_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "295d",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "City of Seattle",
+  "source": "drawn markup",
+  "rect": [
+   130,
+   688,
+   211,
+   715
+  ],
+  "tag": "295d_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "314b",
+  "n": 1,
+  "status": "EDIT FOUND - CHECK",
+  "text": 1.0,
+  "geom": 0.9986627861244396,
+  "comment": "moved to",
+  "source": "drawn markup",
+  "rect": [
+   58,
+   84,
+   232,
+   555
+  ],
+  "tag": "314b_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.1
+  },
+  "raw_status": "DONE",
+  "why": "large marked area: a small edit can hide inside, look at it"
+ },
+ {
+  "sheet": "314b",
+  "n": 2,
+  "status": "EDIT FOUND - CHECK",
+  "text": 1.0,
+  "geom": 0.859504132231405,
+  "comment": "edge of pole",
+  "source": "drawn markup",
+  "rect": [
+   380,
+   519,
+   416,
+   563
+  ],
+  "tag": "314b_2",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.1
+  },
+  "raw_status": "PARTIAL",
+  "why": "some of the marked area changed, not all"
+ },
+ {
+  "sheet": "314b",
+  "n": 3,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "2023 Edition City of Seattle Standard Plans for Municipal Construction",
+  "source": "drawn markup",
+  "rect": [
+   377,
+   704,
+   562,
+   760
+  ],
+  "tag": "314b_3",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.1
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "316",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": null,
+  "geom": null,
+  "comment": "new std plan",
+  "source": "drawn markup",
+  "rect": [
+   205,
+   67,
+   318,
+   102
+  ],
+  "tag": "316_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "424a",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 0.9858657243816255,
+  "comment": "callouts",
+  "source": "drawn markup",
+  "rect": [
+   386,
+   308,
+   512,
+   344
+  ],
+  "tag": "424a_1",
+  "align": {
+   "scale": 1.0,
+   "dx": 0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "424a",
+  "n": 2,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 0.9926739926739927,
+  "comment": "revised",
+  "source": "drawn markup",
+  "rect": [
+   442,
+   533,
+   568,
+   570
+  ],
+  "tag": "424a_2",
+  "align": {
+   "scale": 1.0,
+   "dx": 0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "430a",
+  "n": 1,
+  "status": "EDIT FOUND - CHECK",
+  "text": 0.9966329966329966,
+  "geom": 0.8233995584988962,
+  "comment": "previous note 8 removed, note",
+  "source": "drawn markup",
+  "rect": [
+   39,
+   592,
+   367,
+   616
+  ],
+  "tag": "430a_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "PARTIAL",
+  "why": "some of the marked area changed, not all"
+ },
+ {
+  "sheet": "456a",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 0.18181818181818182,
+  "geom": 1.0,
+  "comment": "new std plan no 456b",
+  "source": "drawn markup",
+  "rect": [
+   509,
+   26,
+   589,
+   67
+  ],
+  "tag": "456a_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.1
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "456b",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": null,
+  "geom": null,
+  "comment": "new std plan",
+  "source": "drawn markup",
+  "rect": [
+   422,
+   232,
+   535,
+   266
+  ],
+  "tag": "456b_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": 0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ },
+ {
+  "sheet": "700",
+  "n": 1,
+  "status": "EDIT MATCHES",
+  "text": 1.0,
+  "geom": 1.0,
+  "comment": "dimensions revised",
+  "source": "drawn markup",
+  "rect": [
+   231,
+   555,
+   268,
+   581
+  ],
+  "tag": "700_1",
+  "align": {
+   "scale": 1.0,
+   "dx": -0.0,
+   "dy": -0.0
+  },
+  "raw_status": "DONE",
+  "why": ""
+ }
+]
