@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Redline back-check</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#6b7280;--line:#e3e6eb;
+--miss:#c62828;--missc:#ad1457;--found:#1565c0;--match:#2e7d32;--rev:#6b7280;--acc:#2e7d32;--rej:#c62828}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:14px 20px;background:var(--card);border-bottom:1px solid var(--line);display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px;margin:0}header .files{color:var(--mute);font-size:12px}
+.tiles{display:flex;gap:10px;padding:14px 20px;flex-wrap:wrap}
+.tile{background:var(--card);border:1px solid var(--line);border-left:5px solid;border-radius:8px;padding:10px 14px;cursor:pointer;min-width:150px}
+.tile b{display:block;font-size:24px}.tile span{font-size:12px;color:var(--mute)}.tile.on{outline:2px solid var(--ink)}
+.prog{margin-left:auto;font-size:12px;color:var(--mute);text-align:right}.bar{width:200px;height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--acc)}
+main{display:grid;grid-template-columns:360px 1fr;gap:14px;padding:0 20px 20px;height:calc(100vh - 170px)}
+.list{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:auto}
+.list .tools{position:sticky;top:0;background:var(--card);padding:8px;border-bottom:1px solid var(--line);display:flex;gap:6px}
+.list input,.list select{flex:1;padding:6px;border:1px solid var(--line);border-radius:6px;font:inherit}
+.row{padding:9px 12px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:10px}
+.row:hover{background:#f0f3f8}.row.sel{background:#e7eefc}
+.dot{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:none}
+.row .t{font-size:12px;color:var(--mute)}.row .c{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:250px}
+.badge{font-size:11px;padding:1px 6px;border-radius:10px;color:#fff;margin-left:4px}
+.detail{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:auto;padding:16px}
+.st{font-weight:700;font-size:15px}.cm{font-size:16px;margin:6px 0}.why{color:var(--mute);font-size:13px}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.views figure{margin:0}.views figcaption{font-size:12px;color:var(--mute);margin-bottom:4px}
+.views img{width:100%;border:1px solid var(--line);background:#fff}
+.flip{position:relative;margin-top:12px;border:1px solid var(--line);background:#fff}
+.flip img{display:block;width:100%}.flip img.top{position:absolute;inset:0}
+.ctl{display:flex;gap:10px;align-items:center;margin-top:8px;font-size:12px;color:var(--mute)}
+.tabs button,.act button{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
+.tabs button.on{background:var(--ink);color:#fff}
+.sheet{position:relative;margin-top:12px;border:1px solid var(--line);max-width:640px}
+.sheet img{width:100%;display:block}.sheet .box{position:absolute;border:2px solid;background:rgba(255,255,255,.1)}
+.sheet .box.cur{border-width:4px;box-shadow:0 0 0 3px rgba(255,214,0,.7)}
+.act{display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line)}
+.act button.acc.on{background:var(--acc);color:#fff}.act button.rej.on{background:var(--rej);color:#fff}
+.act input{padding:6px;border:1px solid var(--line);border-radius:6px;font:inherit;flex:1;min-width:180px}
+.nc{margin-top:6px;font-size:13px}kbd{border:1px solid var(--line);border-radius:3px;padding:0 4px;font-size:11px}
+</style></head><body>
+<header><h1>Redline back-check</h1><div class="files" id="files"></div>
+<div class="prog"><span id="ptxt"></span><div class="bar"><i id="pbar"></i></div></div>
+<label style="font-size:12px">Checked by <input id="who" style="padding:5px;border:1px solid var(--line);border-radius:6px"></label>
+<button id="exp" style="padding:7px 12px;border-radius:6px;border:0;background:var(--ink);color:#fff;cursor:pointer">Export sign-off log (CSV)</button></header>
+<div class="tiles" id="tiles"></div>
+<main><div class="list"><div class="tools"><input id="q" placeholder="Search comment / sheet"><select id="dec"><option value="">All</option><option value="open">Not signed</option><option value="Y">Accepted</option><option value="N">Rejected</option></select></div><div id="rows"></div></div>
+<div class="detail" id="detail"></div></main>
+<script>
+const D=/*DATA*/null;
+const COL={'NO EDIT FOUND':'var(--miss)','NO EDIT FOUND - CHECK':'var(--missc)','EDIT FOUND - CHECK':'var(--found)','EDIT MATCHES':'var(--match)','REVIEW':'var(--rev)'};
+const HELP={'NO EDIT FOUND':'Nothing changed where this markup is. Likely not done.','NO EDIT FOUND - CHECK':'Looks unchanged, but the marked area is large: a small edit could hide in it.','EDIT FOUND - CHECK':'Something changed here. Check it matches the comment.','EDIT MATCHES':'The revised drawing matches the markup.','REVIEW':'The tool could not decide. Look at it.'};
+const ORDER=Object.keys(COL);
+const KEY='rlc:'+D.markup+'|'+D.revised;
+const LS=(()=>{try{const s=window.localStorage;s.getItem('x');return s}catch(e){return null}})();
+let S=JSON.parse((LS&&LS.getItem(KEY))||'{}');S.dec=S.dec||{};S.notes=S.notes||{};
+let f={status:'',q:'',dec:''},cur=null,mode='side';
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+$('files').innerHTML='Markup: <b>'+esc(D.markup)+'</b><br>Revised: <b>'+esc(D.revised)+'</b>';
+$('who').value=S.who||'';$('who').oninput=e=>{S.who=e.target.value;save()};
+function save(){if(LS)LS.setItem(KEY,JSON.stringify(S));prog()}
+function prog(){const n=D.items.length,d=Object.keys(S.dec).length;$('ptxt').textContent=d+' of '+n+' signed off';$('pbar').style.width=(n?100*d/n:0)+'%'}
+const items=[...D.items].sort((a,b)=>ORDER.indexOf(a.status)-ORDER.indexOf(b.status)||String(a.sheet).localeCompare(String(b.sheet))||a.n-b.n);
+function tiles(){$('tiles').innerHTML=ORDER.map(k=>{const c=D.items.filter(i=>i.status==k).length;return `<div class="tile ${f.status==k?'on':''}" style="border-left-color:${COL[k]}" data-k="${k}"><b>${c}</b><span>${k}</span></div>`}).join('');
+ document.querySelectorAll('.tile').forEach(t=>t.onclick=()=>{f.status=f.status==t.dataset.k?'':t.dataset.k;tiles();list()})}
+function vis(){return items.filter(i=>(!f.status||i.status==f.status)&&(!f.q||(i.comment+' '+i.sheet).toLowerCase().includes(f.q))&&(!f.dec||(f.dec=='open'?!S.dec[i.id]:S.dec[i.id]==f.dec)))}
+function list(){const v=vis();$('rows').innerHTML=v.map(i=>{const d=S.dec[i.id];return `<div class="row ${cur&&cur.id==i.id?'sel':''}" data-id="${i.id}"><span class="dot" style="background:${COL[i.status]}"></span><div><div class="t">Sheet ${esc(i.sheet)} #${i.n} · ${i.status}${d?`<span class="badge" style="background:${d=='Y'?'var(--acc)':'var(--rej)'}">${d=='Y'?'accepted':'rejected'}</span>`:''}</div><div class="c">${esc(i.comment)||'<i>(no comment)</i>'}</div></div></div>`}).join('')||'<p style="padding:12px;color:var(--mute)">Nothing here.</p>';
+ document.querySelectorAll('.row').forEach(r=>r.onclick=()=>show(D.items[+r.dataset.id]))}
+function show(i){cur=i;list();const d=S.dec[i.id],sh=D.sheets[String(i.page)];
+ let views='';
+ if(i.a||i.b){views=`<div class="tabs" style="margin-top:12px"><button data-m="side" class="${mode=='side'?'on':''}">Side by side</button> <button data-m="flip" class="${mode=='flip'?'on':''}">Overlay slider</button></div>`;
+  views+=mode=='side'?`<div class="views"><figure><figcaption>Marked-up drawing</figcaption><img src="${i.a}"></figure><figure><figcaption>Revised drawing</figcaption><img src="${i.b}"></figure></div>`
+  :`<div class="flip"><img src="${i.a}"><img class="top" id="top" src="${i.b}" style="opacity:.5"></div><div class="ctl">marked-up <input type="range" id="op" min="0" max="100" value="50" style="flex:1"> revised</div>`}
+ let sheet='';
+ if(sh&&i.rect){sheet=`<div class="why" style="margin-top:14px">Where it is on the sheet</div><div class="sheet"><img src="${sh.img}">`+D.items.filter(x=>x.page==i.page&&x.rect).map(x=>{const r=x.rect;return `<div class="box ${x.id==i.id?'cur':''}" data-id="${x.id}" title="#${x.n} ${esc(x.status)}" style="cursor:pointer;border-color:${COL[x.status]};left:${100*r[0]/sh.w}%;top:${100*r[1]/sh.h}%;width:${100*(r[2]-r[0])/sh.w}%;height:${100*(r[3]-r[1])/sh.h}%"></div>`}).join('')+'</div>'}
+ const sc=[i.geom!=null?'picture match '+Math.round(i.geom*100)+'%':'',i.text!=null?'text match '+Math.round(i.text*100)+'%':''].filter(Boolean).join(' · ');
+ $('detail').innerHTML=`<div class="st" style="color:${COL[i.status]}">${i.status}</div><div class="why">${HELP[i.status]}</div>
+ <div class="cm">Sheet ${esc(i.sheet)} · #${i.n} — ${esc(i.comment)||'<i>(no comment)</i>'}</div>
+ <div class="why">${esc(i.why)}${sc?(i.why?' · ':'')+sc:''}</div>
+ ${i.note?`<div class="nc" style="color:${i.note=='likely right'?'var(--match)':'var(--miss)'}"><b>Note check: ${esc(i.note)}</b> <span class="why">${esc(i.note_why)}</span></div>`:''}
+ ${i.claude?`<div class="nc"><i>Claude: ${esc(i.claude)}</i></div>`:''}
+ <div class="act"><button class="acc ${d=='Y'?'on':''}" id="bY">Accept <kbd>A</kbd></button><button class="rej ${d=='N'?'on':''}" id="bN">Reject <kbd>R</kbd></button>
+ <input id="note" placeholder="Note for the drafter" value="${esc(S.notes[i.id]||'')}"><span class="why"><kbd>J</kbd>/<kbd>K</kbd> next / previous</span></div>
+ ${views}${sheet}`;
+ $('bY').onclick=()=>decide('Y');$('bN').onclick=()=>decide('N');
+ $('note').oninput=e=>{S.notes[i.id]=e.target.value;save()};
+ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;show(i)});
+ document.querySelectorAll('.sheet .box').forEach(b=>b.onclick=()=>show(D.items[+b.dataset.id]));
+ if($('op'))$('op').oninput=e=>$('top').style.opacity=e.target.value/100}
+function decide(v){if(!cur)return;if(S.dec[cur.id]==v)delete S.dec[cur.id];else S.dec[cur.id]=v;save();show(cur)}
+function step(k){const v=vis();if(!v.length)return;let j=cur?v.findIndex(x=>x.id==cur.id):-1;j=Math.max(0,Math.min(v.length-1,j+k));show(v[j])}
+document.addEventListener('keydown',e=>{if(e.target.tagName=='INPUT')return;if(e.key=='j')step(1);if(e.key=='k')step(-1);if(e.key=='a')decide('Y');if(e.key=='r')decide('N')});
+$('q').oninput=e=>{f.q=e.target.value.toLowerCase();list()};$('dec').onchange=e=>{f.dec=e.target.value;list()};
+$('exp').onclick=()=>{const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const today=new Date().toISOString().slice(0,10);
+ const L=[['Sheet','Markup #','Reviewer comment','Tool result','Why','Note check','Claude view','Checked by','Date','Accepted (Y/N)','Notes'].map(q).join(',')];
+ items.forEach(i=>L.push([i.sheet,i.n,i.comment,i.status,i.why,i.note,i.claude,S.dec[i.id]?S.who||'':'',S.dec[i.id]?today:'',S.dec[i.id]||'',S.notes[i.id]||''].map(q).join(',')));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+L.join('\r\n')],{type:'text/csv'}));a.download='backcheck-signoff.csv';a.click()};
+tiles();list();prog();if(items.length)show(items[0]);
+</script></body></html>

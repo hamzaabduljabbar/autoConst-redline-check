@@ -536,7 +536,7 @@ def main(mk_path, cand_path, out):
         mk = read_markup(mp)
         if not mk.regions:
             continue
-        if sn not in cidx and len(M) == len(C):           # sheet numbers unreadable / mismatched: pair by page
+        if (sn is None or sn not in cidx) and len(M) == len(C):           # sheet numbers unreadable / mismatched: pair by page
             cp = C[i]
         elif sn not in cidx:
             rows.append(dict(sheet=sn, n=0, status='MISSED', why='sheet not found in revised set',
@@ -573,7 +573,7 @@ def main(mk_path, cand_path, out):
             rows.append(dict(sheet=sn, n=k + 1, status=status, text=txt, geom=geo, comment=note,
                              note_check=nc, note_why=ncw,
                              source='pdf comments' if mk.from_annots else 'drawn markup',
-                             rect=[round(v) for v in r], tag=tag,
+                             rect=[round(v) for v in r], tag=tag, page=i,
                              align=dict(scale=round(A.s, 4), dx=round(A.tx, 1), dy=round(A.ty, 1))))
     for row in rows: finalise(row)
     json.dump(rows, open(out + '/result.json', 'w'), indent=1, default=str)
@@ -643,6 +643,36 @@ def write_html(rows, out, mk, cand):
         h.append(f'<tr><td>{r["sheet"]}</td><td>{r["n"]}</td><td style="color:{col[r["status"]]};font-weight:bold">{r["status"]}{sc}</td>'
                  f'<td>{html.escape(str(r.get("comment", "")))}<br><small>{html.escape(r.get("why", ""))}</small>' + (f'<br><b style="color:{"#2e7d32" if r.get("note_check") == "likely right" else "#c62828"}">note check: {r["note_check"]}</b> <small>{html.escape(r.get("note_why", ""))}</small>' if r.get('note_check') else '') + (f'<br><i>Claude: {html.escape(r["claude_view"])}</i>' if r.get('claude_view') else '') + f'</td>{im}</tr>')
     open(out + '/report.html', 'w', encoding='utf-8').write('\n'.join(h) + '</table></body></html>')
+    write_dashboard(rows, out, mk, cand)
+
+def write_dashboard(rows, out, mk, cand):
+    """One self-contained HTML file (images inlined) - email it, open offline, sign off in the browser."""
+    import base64
+    def b64(f):
+        return 'data:image/png;base64,' + base64.b64encode(open(f, 'rb').read()).decode() if os.path.exists(f) else ''
+    sheets = {}
+    try:
+        M = fz.open(mk)
+        for r in rows:
+            pg = r.get('page')
+            if pg is None or pg in sheets: continue
+            p = M[pg]
+            if p.rotation: p.remove_rotation()
+            z = 900 / max(p.rect.width, p.rect.height)
+            sheets[pg] = dict(img='data:image/png;base64,' + base64.b64encode(p.get_pixmap(matrix=fz.Matrix(z, z)).tobytes('png')).decode(),
+                              w=p.rect.width, h=p.rect.height)
+    except Exception:
+        pass
+    items = [dict(id=i, sheet=str(r['sheet']), n=r['n'], status=r['status'], comment=str(r.get('comment', '')),
+                  why=r.get('why', ''), note=r.get('note_check', ''), note_why=r.get('note_why', ''),
+                  claude=r.get('claude_view', ''), rect=r.get('rect'), page=r.get('page'),
+                  text=r.get('text'), geom=r.get('geom'),
+                  a=b64(f'{out}/img/{r["tag"]}_markup.png') if r.get('tag') else '',
+                  b=b64(f'{out}/img/{r["tag"]}_cand.png') if r.get('tag') else '') for i, r in enumerate(rows)]
+    data = json.dumps(dict(markup=os.path.basename(mk), revised=os.path.basename(cand), items=items,
+                           sheets={str(k): v for k, v in sheets.items()})).replace('</', '<\\/')
+    tpl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dashboard.html'), encoding='utf-8').read()
+    open(out + '/dashboard.html', 'w', encoding='utf-8').write(tpl.replace('/*DATA*/null', data))
 
 MODE = 'instructions'
 if __name__ == '__main__':

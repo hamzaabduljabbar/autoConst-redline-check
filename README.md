@@ -15,7 +15,7 @@ Each line has the markup next to the revised sheet so the check takes seconds.
 pip install -r requirements.txt
 python check.py markup.pdf revised.pdf out            # add --as-revised for Seattle-style redlines
 ```
-Open `out/report.html`. Sign off in `out/backcheck-log.csv` (or print `backcheck-log.pdf`): one line per markup with Checked by / Date / Accepted. Works with Claude Code as a skill (see SKILL.md).
+Open `out/dashboard.html` (one offline file, images inside, email it to the checker): totals, not-done items first, before/after side by side or overlay slider, markup location on the sheet, Accept/Reject with notes, export the sign-off CSV. Also written: `out/report.html`, `out/backcheck-log.csv` and `backcheck-log.pdf`. Works with Claude Code as a skill (see SKILL.md).
 
 ## What it reads
 - Bluebeam / Acrobat / Foxit comments: clouds, rectangles, ink, strikeouts, text boxes.
