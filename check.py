@@ -229,7 +229,7 @@ def read_flat_markup(page, mk):
             txt = ' '.join(s['text'] for s in spans).strip()
             if not txt: continue
             col = fz.sRGB_to_pdf(spans[0]['color'])
-            low = re.search(r'[a-z]{3}', txt) and not re.search(r'[A-Z]{4}', txt)                 and not re.search(r'(?:City|County|State|Department|Edition|Inc|LLC)', txt)
+            low = re.search(r'[a-z]{3}', txt) and not re.search(r'[A-Z]{4}', txt)                 and not re.search(r'\b(?:City|County|State|Department|Edition|Inc|LLC)\b', txt)
             if _is_reviewer_color(col, mk) or low:
                 mk.comments.append((fz.Rect(l['bbox']), txt))
     mk.comment_rects = [r for r, _ in mk.comments]
@@ -439,6 +439,68 @@ def compare(mk, cp, rect, A):
     else: status = 'PARTIAL'
     return status, txt, geo
 
+# ----------------------------------------------------------------------------- note check (rules)
+# Reads the reviewer's note and checks the part that CAN be checked. Never changes the status;
+# adds a "note check" opinion: likely right / likely wrong / (blank = nothing checkable).
+_VERB_REMOVE = r'\b(remove|delete|omit|eliminate|take out|strike|demo(?:lish)?)\b'
+_VERB_ADD = r'\b(add|provide|install|insert|show|include)\b'
+_VERB_CHANGE = r'\b(?:change|revise|update|rename|correct|replace)\b[^"“]*?\bto\b|\bshould (?:be|read)\b|\bto read\b'
+
+def _region_stats(page, rect, dpi=60, annots=False):
+    im = ink(page, rect, dpi, annots=annots)
+    arcs = 0
+    for d in page_drawings(page):
+        if not fz.Rect(d['rect']).intersects(rect): continue
+        c = d.get('color') or d.get('fill')
+        if c and len(c) == 3 and c[0] > .55 and c[1] < .35 and c[2] < .35: continue   # reviewer ink
+        for it in d['items']:
+            if it[0] == 'c' and rect.contains(it[1]) and abs(it[4] - it[1]) > 6: arcs += 1
+    return im.histogram()[255], arcs
+
+def _target_text(note):
+    q = re.findall(r'["“]([^"”]{2,40})["”]', note)
+    if q: return q[-1]
+    m = re.search('(?:' + _VERB_CHANGE + r')\s*(.+)$', note, re.I)
+    return m.group(1).strip(' .') if m else None
+
+def note_check(mk, cp, r, A, note):
+    if not note or '?' in note: return '', ''
+    words = lambda page, rr: ' '.join(norm(w[4]) for w in words_in(page, rr))
+    big = r + (-6, -6, 6, 6)
+    before_txt = ' '.join(norm(w[4]) for w in words_in(mk.page, big) if not is_comment_word(w, mk))
+    after_txt = words(cp, A.rect(big))
+    tgt = _target_text(note)
+    if tgt and re.search(_VERB_CHANGE, note, re.I) or (tgt and not re.search(_VERB_REMOVE, note, re.I)):
+        t = norm(tgt.replace(' ', ''))
+        if len(t) >= 2:
+            if t in after_txt.replace(' ', ''): return 'likely right', f'"{tgt}" now shows in the area'
+            return 'likely wrong', f'"{tgt}" not found in the area'
+    if re.search(_VERB_REMOVE, note, re.I):
+        if tgt:                                                   # remove a named text
+            t = norm(tgt.replace(' ', ''))
+            if t in after_txt.replace(' ', ''): return 'likely wrong', f'"{tgt}" is still there'
+            if t in before_txt.replace(' ', ''): return 'likely right', f'"{tgt}" is gone'
+        (na, _), (nb, _) = _region_stats(mk.page, r), _region_stats(cp, A.rect(r))
+        if na and nb < .85 * na: return 'likely right', f'linework reduced {100 - round(100 * nb / na)}%'
+        if na and nb > 1.1 * na: return 'likely wrong', 'linework increased, but the note says remove'
+        return '', ''
+    if re.search(_VERB_ADD, note, re.I):
+        (na, aa), (nb, ab) = _region_stats(mk.page, r), _region_stats(cp, A.rect(r))
+        if re.search(r'\bdoors?\b', note, re.I):
+            # door-size arcs (chord >= 20pt) in the revised area that were not on the marked sheet
+            def swings(page, rr, s=1.0, tx=0.0, ty=0.0):
+                return {(round((s * it[1].x + tx) / 3), round((s * it[1].y + ty) / 3),
+                         round((s * it[4].x + tx) / 3), round((s * it[4].y + ty) / 3))
+                        for d in page_drawings(page) if fz.Rect(d['rect']).intersects(rr)
+                        for it in d['items'] if it[0] == 'c' and abs(it[4] - it[1]) >= 20
+                        and (rr + (-10, -10, 10, 10)).contains((it[1] + it[4]) * .5)}
+            new_sw = swings(cp, A.rect(r)) - swings(mk.page, r, A.s, A.tx, A.ty)
+            if new_sw: return 'likely right', f'{len(new_sw)} new door-size arc(s) appear'
+            return 'likely wrong', 'no new door swing found'
+        if na and nb > 1.1 * na: return 'likely right', f'linework increased {round(100 * nb / na) - 100}%'
+        if na and nb < .9 * na: return 'likely wrong', 'linework reduced, but the note says add'
+    return '', ''
+
 def match_comment(mk, r):
     """the reviewer's note for a marked area: comments on/inside the area first (joined), else the
     closest one within reach (edge to edge, not corner to corner), else none. A wrong note is worse than none."""
@@ -474,11 +536,14 @@ def main(mk_path, cand_path, out):
         mk = read_markup(mp)
         if not mk.regions:
             continue
-        if sn not in cidx:
+        if sn not in cidx and len(M) == len(C):           # sheet numbers unreadable / mismatched: pair by page
+            cp = C[i]
+        elif sn not in cidx:
             rows.append(dict(sheet=sn, n=0, status='MISSED', why='sheet not found in revised set',
                              comment='; '.join(t for _, t in mk.comments)[:300]))
             continue
-        cp = C[cidx[sn]]
+        else:
+            cp = C[cidx[sn]]
         A = align(mp, cp)
         for k, (r, src) in enumerate(sorted(mk.regions, key=lambda x: (x[0].y0, x[0].x0))):
             note = match_comment(mk, r)
@@ -495,6 +560,8 @@ def main(mk_path, cand_path, out):
                 if '?' in note: status = 'REVIEW'                        # a question, not an instruction
                 elif struck_here and mk.from_annots: pass                                   # struck text gone/present already checked
                 elif geo is None and txt is None: status = 'REVIEW'
+                elif txt is not None and txt < .5 and geo is not None and geo < .995:
+                    status = 'CHANGED'                                   # words changed even if the picture barely did
                 elif status == 'DONE' or (geo is not None and geo >= .98): status = 'MISSED'   # identical drawing
                 else: status = 'CHANGED'                                 # edited: confirm it matches the note
             tag = f'{sn}_{k + 1}'.replace('/', '-')
@@ -502,12 +569,15 @@ def main(mk_path, cand_path, out):
             if clip.is_empty: clip = fz.Rect(r)
             mp.get_pixmap(dpi=110, clip=clip).save(f'{out}/img/{tag}_markup.png')
             cp.get_pixmap(matrix=fz.Matrix(110 / 72 / A.s, 110 / 72 / A.s), clip=(A.rect(clip) & cp.rect) or cp.rect).save(f'{out}/img/{tag}_cand.png')
+            nc, ncw = note_check(mk, cp, r, A, note) if status in ('CHANGED', 'PARTIAL', 'DONE') else ('', '')
             rows.append(dict(sheet=sn, n=k + 1, status=status, text=txt, geom=geo, comment=note,
+                             note_check=nc, note_why=ncw,
                              source='pdf comments' if mk.from_annots else 'drawn markup',
                              rect=[round(v) for v in r], tag=tag,
                              align=dict(scale=round(A.s, 4), dx=round(A.tx, 1), dy=round(A.ty, 1))))
     for row in rows: finalise(row)
     json.dump(rows, open(out + '/result.json', 'w'), indent=1, default=str)
+    json.dump(dict(markup=mk_path, revised=cand_path, mode=MODE), open(out + '/run.json', 'w'))
     write_log(rows, out, mk_path, cand_path)
     write_html(rows, out, mk_path, cand_path)
     print(Counter(r['status'] for r in rows), len(rows))
@@ -532,9 +602,9 @@ def write_log(rows, out, mk, cand):
     import csv
     with open(out + '/backcheck-log.csv', 'w', newline='', encoding='utf-8-sig') as f:
         w = csv.writer(f)
-        w.writerow(['Sheet', 'Markup #', 'Reviewer comment', 'Tool result', 'Why', 'Checked by', 'Date', 'Accepted (Y/N)', 'Notes'])
+        w.writerow(['Sheet', 'Markup #', 'Reviewer comment', 'Tool result', 'Why', 'Note check (rules)', 'Note check why', "Claude's view", 'Checked by', 'Date', 'Accepted (Y/N)', 'Notes'])
         for r in rows:
-            w.writerow([r['sheet'], r['n'], r.get('comment', ''), r['status'], r.get('why', ''), '', '', '', ''])
+            w.writerow([r['sheet'], r['n'], r.get('comment', ''), r['status'], r.get('why', ''), r.get('note_check', ''), r.get('note_why', ''), r.get('claude_view', ''), '', '', '', ''])
     # printable PDF log: one block per markup with both crops and a sign-off line
     doc = fz.open(); W, H = 612, 792; y = H
     def page():
@@ -545,7 +615,7 @@ def write_log(rows, out, mk, cand):
     for r in rows:
         if p is None or y > H - 190: p, y = page()
         p.insert_text((36, y + 10), f'Sheet {r["sheet"]}  #{r["n"]}   {r["status"]}', fontsize=10)
-        p.insert_textbox(fz.Rect(36, y + 14, W - 36, y + 40), f'Comment: {r.get("comment", "")}   {r.get("why", "")}', fontsize=7)
+        p.insert_textbox(fz.Rect(36, y + 14, W - 36, y + 40), f'Comment: {r.get("comment", "")}   {r.get("why", "")}' + (f'   Note check: {r["note_check"]} ({r.get("note_why", "")})' if r.get('note_check') else '') + (f'   Claude: {r["claude_view"]}' if r.get('claude_view') else ''), fontsize=7)
         for k, x in (('markup', 36), ('cand', 316)):
             f = f'{out}/img/{r.get("tag")}_{k}.png'
             if r.get('tag') and os.path.exists(f):
@@ -571,7 +641,7 @@ def write_html(rows, out, mk, cand):
         sc = f'<br><small>text {r["text"]:.2f}</small>' if r.get('text') is not None else ''
         sc += f'<br><small>pixels {r["geom"]:.2f}</small>' if r.get('geom') is not None else ''
         h.append(f'<tr><td>{r["sheet"]}</td><td>{r["n"]}</td><td style="color:{col[r["status"]]};font-weight:bold">{r["status"]}{sc}</td>'
-                 f'<td>{html.escape(str(r.get("comment", "")))}<br><small>{html.escape(r.get("why", ""))}</small></td>{im}</tr>')
+                 f'<td>{html.escape(str(r.get("comment", "")))}<br><small>{html.escape(r.get("why", ""))}</small>' + (f'<br><b style="color:{"#2e7d32" if r.get("note_check") == "likely right" else "#c62828"}">note check: {r["note_check"]}</b> <small>{html.escape(r.get("note_why", ""))}</small>' if r.get('note_check') else '') + (f'<br><i>Claude: {html.escape(r["claude_view"])}</i>' if r.get('claude_view') else '') + f'</td>{im}</tr>')
     open(out + '/report.html', 'w', encoding='utf-8').write('\n'.join(h) + '</table></body></html>')
 
 MODE = 'instructions'
@@ -579,4 +649,9 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if '--as-revised' in a:      # markups drawn on a copy that already shows the new design (e.g. Seattle)
         a.remove('--as-revised'); MODE = 'as-revised'
-    main(*a[:3])
+    if a and a[0] == '--relog':  # rebuild report + log after Claude's views were written into result.json
+        o = a[1]; rows = json.load(open(o + '/result.json')); m = json.load(open(o + '/run.json'))
+        write_log(rows, o, m['markup'], m['revised']); write_html(rows, o, m['markup'], m['revised'])
+        print('relogged', len(rows))
+    else:
+        main(*a[:3])

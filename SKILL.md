@@ -30,6 +30,15 @@ The tool says what it SAW. It never approves. A person signs every line in backc
 
 Outputs: report.html (crops side by side), backcheck-log.csv and backcheck-log.pdf (sign-off log), result.json.
 
+## Note check (automatic) and Claude's view (you)
+Every EDIT FOUND row gets a rules-based **note check** from the reviewer's words: "change to 'X'" / "revise to X" / quoted text -> is X now in the area; "remove 'X'" -> is X gone; "remove" (no text) -> did linework drop; "add door" -> did a new door swing (arc) appear; "add" -> did linework grow. Result: likely right / likely wrong / blank (nothing checkable). It never changes the status.
+
+After the run, for every row whose status starts with EDIT FOUND:
+1. Open `img/<tag>_markup.png` and `img/<tag>_cand.png` and read the comment.
+2. Write ONE plain line into that row's `claude_view` in `result.json`: what you see and whether it looks like the instruction was followed (e.g. "label now reads TRAIN ROOM, not TRAINING - wrong text").
+3. Run `python check.py --relog OUTDIR` to put your views into report.html and the back-check log.
+Your view is an opinion column. Never change `status`; a person signs every line.
+
 ## Rules
 - Never upgrade a status by judgement in chat. The report is the record; a person signs off every line in the back-check log.
 - Say plainly what was not checked: comment-only markups, drawing-only changes with no text, scanned (no text layer) sheets.

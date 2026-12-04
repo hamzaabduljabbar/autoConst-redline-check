@@ -22,6 +22,11 @@ Open `out/report.html`. Sign off in `out/backcheck-log.csv` (or print `backcheck
 - Redlines drawn into the sheet (flattened): clouds found by shape, any colour.
 - Sheet numbers from the title block (E-101, A2.03, M-201...), then lines the two sheets up even if the revised one is plotted at another scale or position.
 
+## Did they do it RIGHT, not just something?
+Each edited area also gets a **note check** from the reviewer's words: "change to 'TRAINING'" -> is TRAINING now there; "remove 'COPY'" -> is COPY gone; "add door" -> did a new door swing appear; "remove walls" -> did the linework drop. Run inside Claude, it also looks at every before/after pair and writes a one-line opinion into the log. Neither changes the status: a person signs.
+
+Test (real Bluebeam markups + 2 text instructions, tests/make_note_tests.py): a drafter who did it right -> 4 of 4 "likely right"; a drafter who edited the areas wrongly -> 2 of 2 wrong text edits "likely wrong" (the other wrong edits were already NO EDIT FOUND).
+
 ## Two kinds of markup
 - **Instructions on the old sheet** (normal Bluebeam/Acrobat review: "remove walls", "add door"). Default. Area unchanged = NO EDIT FOUND, area edited = EDIT FOUND - CHECK (a person confirms it matches the note), questions = REVIEW. It never says EDIT MATCHES for an instruction it cannot read.
 - **Markups on a copy that already shows the new design** (redlines-as-revised, like Seattle's): add `--as-revised`. Area matches = EDIT MATCHES.
@@ -45,6 +50,7 @@ City of Greater Sudbury sample red-line sheets (freehand red pen, no clouds, rot
 - EDIT FOUND means something was edited in the marked area, not that it is the right edit.
 - Freehand red pen marks are read as instructions; small edits inside a large pen mark can be missed (4 of 6 caught in our test).
 - Acrobat 'AutoCAD SHX Text' comments are read as drawing text, never as markups.
+- Tested on a public city set (Madison WI contract 8716, Plan Revision 9, 13 sheets): 29 of 35 changed areas flagged, 10 of 10 unchanged areas correctly left as NO EDIT FOUND.
 - Real-firm review files not tested yet. Feedback welcome.
 - Scanned hand markups not supported.
 
