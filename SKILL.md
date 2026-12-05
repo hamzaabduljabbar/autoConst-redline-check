@@ -11,7 +11,7 @@ Run from this folder (Python 3.10+, `pip install -r requirements.txt`; Tesseract
 python check.py MARKUP.pdf REVISED.pdf OUTDIR [--as-revised]
 ```
 
-Default: PDF comments are instructions on the OLD sheet (unchanged = NO EDIT FOUND, edited = EDIT FOUND - CHECK). Use `--as-revised` only when the markups were drawn on a copy that already shows the new design.
+Change detection compares the drawing's own linework and glyphs (exact), with a picture check only where there are no vectors. Default: PDF comments are instructions on the OLD sheet (unchanged = NO EDIT FOUND, edited = EDIT FOUND - CHECK). Use `--as-revised` only when the markups were drawn on a copy that already shows the new design.
 
 Outputs `OUTDIR/report.html` (one row per marked change, markup crop next to revised crop) and `OUTDIR/result.json`.
 
@@ -33,11 +33,13 @@ Outputs: report.html (crops side by side), backcheck-log.csv and backcheck-log.p
 ## Note check (automatic) and Claude's view (you)
 Every EDIT FOUND row gets a rules-based **note check** from the reviewer's words: "change to 'X'" / "revise to X" / quoted text -> is X now in the area; "remove 'X'" -> is X gone; "remove" (no text) -> did linework drop; "add door" -> did a new door swing (arc) appear; "add" -> did linework grow. Result: likely right / likely wrong / blank (nothing checkable). It never changes the status.
 
-After the run, for every row whose status starts with EDIT FOUND:
-1. Open `img/<tag>_markup.png` and `img/<tag>_cand.png` and read the comment.
-2. Write ONE plain line into that row's `claude_view` in `result.json`: what you see and whether it looks like the instruction was followed (e.g. "label now reads TRAIN ROOM, not TRAINING - wrong text").
-3. Run `python check.py --relog OUTDIR` to put your views into report.html and the back-check log.
-Your view is an opinion column. Never change `status`; a person signs every line.
+## Done exactly as asked? (verdict)
+After the run, every checked markup gets a verdict: DONE AS ASKED / NOT AS ASKED / PARTLY / CAN'T TELL, with one sentence naming the values or text compared ("Asked 938.66; the revised sheet shows 938.93").
+- Inside Claude Code (you): for each row with a tag and status not REVIEW, open `img/<tag>_markup.png` and `img/<tag>_cand.png`, read the comment and the row's `evidence` (words gone / words new in the area), judge ONLY what the comment names (other red boxes are other markups), and write `verdict` + `verdict_why` into `result.json`. Then run `python check.py --relog OUTDIR`.
+- Without a Claude chat only (batch runs, a firm running it on its own): `python check.py --verify OUTDIR` does the same by itself. Inside Claude Code you do it; no API call is needed - through the Anthropic API when `pip install anthropic` + `ant auth login` (or ANTHROPIC_API_KEY) are set up, otherwise through the signed-in `claude` CLI (about $0.06 and ~1 min per markup).
+The verdict is an opinion column; it never changes the status.
+
+Never change `status`; a person signs every line.
 
 ## Rules
 - Never upgrade a status by judgement in chat. The report is the record; a person signs off every line in the back-check log.
@@ -47,10 +49,11 @@ Your view is an opinion column. Never change `status`; a person signs every line
 ## Tested (honest numbers)
 Public City of Seattle Standard Plans (2023 redline markups and the published sets):
 - 18-sheet pair, 30 changes: 27 matched vs the revised set; vs the old set 1 wrongly matched (a cloud around a detail that did not change).
-- Full set, 76 marked sheets vs published 2023 (180 checks): 152 matched, 15 partly changed, 11 review, 2 not found. About half the partly-changed ones are real (struck text still present in the published sheets).
+- Full set, 76 marked sheets vs published 2023 (180 checks): 145 matched, 23 edited-check, 10 review, 2 not found. About half the partly-changed ones are real (struck text still present in the published sheets).
 - Same 76 sheets vs the 2020 set (before the changes): 0 wrongly matched.
 - Real Bluebeam comments (Bluebeam University training sheet, 13 markups): 0 wrongly matched vs the untouched sheet; a partly revised copy gave EDIT FOUND for the 2 done instructions and NO EDIT FOUND for the third (that revision was made by us, not a drafter).
-- Freehand red pen (Sudbury sample sheets): 65 marks found, 0 wrongly matched on unchanged sheets, 4 of 6 test edits flagged EDIT FOUND.
+- Freehand red pen (Sudbury sample sheets): 65 marks found, 0 wrongly matched on unchanged sheets, 6 of 6 test edits flagged EDIT FOUND.
+- Done-as-asked verdicts (Madison tables, 12 instructions: 4 right, 4 wrong value, 4 not done): 12 of 12 right.
 - Auto-alignment was tested on SYNTHETIC files built from Seattle's real redlines (tests/make_synthetic.py), not yet on a firm's real Bluebeam file.
 
 Status names (v1.1): numbers above were measured before the rename (DONE = EDIT MATCHES, CHANGED/PARTIAL = EDIT FOUND - CHECK, MISSED = NO EDIT FOUND). Marks larger than ~2.8 x 2.8 in now always get "- CHECK".

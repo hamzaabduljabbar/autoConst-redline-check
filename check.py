@@ -405,6 +405,209 @@ def seq_match(keep, cw, cw_wide, mw_wide, geo):
         return False
     return True
 
+# ----------------------------------------------------------------------------- evidence: which words changed
+def _ocr_words(page, rect, dpi=300):
+    """words + boxes by Tesseract, for sheets whose text is drawn as lines"""
+    import subprocess, tempfile
+    z = dpi / 72
+    pm = page.get_pixmap(matrix=fz.Matrix(z, z), clip=rect, colorspace=fz.csGRAY, annots=False)
+    f = tempfile.mktemp(suffix='.png'); pm.save(f)
+    try:
+        out = subprocess.run([TESS, f, '-', '--psm', '6', 'tsv'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120).stdout or ''
+    except Exception:
+        return []
+    finally:
+        try: os.remove(f)
+        except OSError: pass
+    ws = []
+    for line in out.splitlines()[1:]:
+        c = line.split('	')
+        if len(c) == 12 and c[11].strip() and float(c[10]) > 30:
+            x, y, w, h = (int(v) / z for v in c[6:10])
+            ws.append((rect.x0 + x, rect.y0 + y, rect.x0 + x + w, rect.y0 + y + h, c[11].strip()))
+    return ws
+
+def area_words(page, rect, ocr=False, dpi=300):
+    if not ocr:
+        return [w[:5] for w in words_in(page, rect)]
+    return _ocr_words(page, rect, dpi)
+
+def evidence(mk, cp, r, A):
+    """what text left and what text arrived inside the marked area (text layer, else OCR)"""
+    rc = A.rect(r) & cp.rect
+    a, b = area_words(mk.page, r), area_words(cp, rc)
+    a = [w for w in a if not is_comment_word(w, mk)] if not mk.from_annots else a
+    src = 'text'
+    if len(a) + len(b) < max(2, r.width * r.height / 3000):      # text drawn as lines: read it by OCR
+        a, b, src = area_words(mk.page, r, True), area_words(cp, rc, True), 'ocr'
+    key = lambda t: re.sub(r'[^A-Z0-9.%/-]', '', t.upper())
+    ja, jb = ''.join(key(w[4]) for w in a), ''.join(key(w[4]) for w in b)
+    A_, B_ = Counter(key(w[4]) for w in a), Counter(key(w[4]) for w in b)
+    # a word only counts as gone/new if it is not inside the other side's text (OCR splits/merges words)
+    gone = sorted(t for t in (A_ - B_).elements() if len(t) >= 3 and t not in jb)
+    new = sorted(t for t in (B_ - A_).elements() if len(t) >= 3 and t not in ja)
+    if src == 'ocr' and (gone or new):                          # OCR misreads: keep only what a 2nd read at another size agrees on
+        a2, b2 = area_words(mk.page, r, True, 420), area_words(cp, rc, True, 420)
+        ja2, jb2 = ''.join(key(w[4]) for w in a2), ''.join(key(w[4]) for w in b2)
+        gone = [t for t in gone if t in ja2 and t not in jb2]
+        new = [t for t in new if t in jb2 and t not in ja2]
+    return dict(src=src, before=' '.join(w[4] for w in a)[:400], after=' '.join(w[4] for w in b)[:400],
+                removed=gone[:40], added=new[:40])
+
+# ----------------------------------------------------------------------------- linework: compare the drawing's own vectors
+_seg_cache = {}
+def _segments(page):
+    """every drawn segment on the page as (x0, y0, x1, y1, kind): exact CAD linework, letters included.
+    Red/magenta reviewer ink is skipped (flattened redlines are not drawing content)."""
+    k = _key(page)
+    if k not in _seg_cache:
+        segs = []
+        for d in page.get_drawings():
+            col = d.get('color') or d.get('fill') or (0, 0, 0)
+            if len(col) == 3 and col[0] > .6 and col[1] < .35 and col[2] < .45: continue   # red pen
+            white = d.get('fill') is not None and min(d['fill']) > .95 and d.get('type') == 'f'
+            sat = len(col) == 3 and max(col) - min(col) > .35          # coloured ink (flattened reviewer marks are coloured)
+            for it in d['items']:
+                if it[0] == 'l': pts = [it[1], it[2]]
+                elif it[0] == 'c': pts = [it[1], it[4]]
+                elif it[0] == 're': r_ = it[1]; pts = [r_.tl, r_.br]
+                elif it[0] == 'qu': q = it[1]; pts = [q.ul, q.lr]
+                else: continue
+                segs.append((pts[0].x, pts[0].y, pts[1].x, pts[1].y, 'w' if white else ('S' if sat else '') + it[0]))
+        try:                                                   # text glyphs: font + glyph id + position, exact even when the text layer is garbage
+            for sp in page.get_texttrace():
+                col = sp.get('color') or (0, 0, 0)
+                if len(col) == 3 and col[0] > .6 and col[1] < .35 and col[2] < .45: continue
+                f = f"g{sp.get('font', '')}{round(sp.get('size', 0), 1)}"
+                for c in sp['chars']:
+                    if c[0] == 32: continue
+                    o = c[2]; segs.append((o[0], o[1], o[0] + 0.01, o[1] + c[1] * 1e-4, f + ':' + str(c[1])))
+        except Exception:
+            pass
+        _seg_cache[k] = segs
+    return _seg_cache[k]
+
+_img_cache = {}
+def has_image(page, rect):
+    k = _key(page)
+    if k not in _img_cache:
+        try: _img_cache[k] = [fz.Rect(i['bbox']) for i in page.get_image_info()]
+        except Exception: _img_cache[k] = []
+    return any(rect.intersects(b) and b.width * b.height < page.rect.width * page.rect.height * .9 for b in _img_cache[k])
+
+def linework(mp, cp, r, A, tol=.6, drawn_marks=False):
+    """unmatched linework inside the marked area, both ways. Returns dict(n_old, n_new, gone, new, shift)
+    or None when the area has (almost) no vectors. shift = (dx, dy) if everything unmatched just moved."""
+    def inside(segs, rect):
+        return [s for s in segs if rect.contains(fz.Point((s[0] + s[2]) / 2, (s[1] + s[3]) / 2))]
+    def key(s, dx=0, dy=0):
+        a, b = (round((s[0] + dx) / tol), round((s[1] + dy) / tol)), (round((s[2] + dx) / tol), round((s[3] + dy) / tol))
+        return (min(a, b), max(a, b), s[4])
+    def to_old(s):                                             # revised coords -> markup coords
+        return ((s[0] - A.tx) / A.s, (s[1] - A.ty) / A.s, (s[2] - A.tx) / A.s, (s[3] - A.ty) / A.s, s[4])
+    keep = (lambda s: not s[4].startswith('S')) if drawn_marks else (lambda s: True)   # drawn-in markups: skip coloured ink
+    old = [s for s in inside(_segments(mp), r) if keep(s)]
+    new = [to_old(s) for s in inside(_segments(cp), A.rect(r + (-1, -1, 1, 1)) & cp.rect) if keep(s)]
+    new = [s for s in new if r.contains(fz.Point((s[0] + s[2]) / 2, (s[1] + s[3]) / 2))]
+    if len(old) + len(new) < 8: return None
+    def unmatched(a, b, dx=0, dy=0):
+        pool = Counter()
+        for s in b:
+            for ex in (0, -1, 1):
+                for ey in (0, -1, 1):
+                    pass
+            pool[key(s)] += 1
+        out = []
+        for s in a:
+            hit = None
+            for ox in (0, -tol / 2, tol / 2):                  # tolerate rounding at cell borders
+                for oy in (0, -tol / 2, tol / 2):
+                    k_ = key(s, dx + ox, dy + oy)
+                    if pool[k_] > 0: hit = k_; break
+                if hit: break
+            if hit: pool[hit] -= 1
+            else: out.append(s)
+        return out
+    gone, added = unmatched(old, new), unmatched(new, old)
+    shift = None
+    if gone and added:                                         # did the unmatched part simply move?
+        votes = Counter((round(b[0] - a[0]), round(b[1] - a[1])) for a in gone[:300] for b in added[:300]
+                        if a[4] == b[4] and abs((a[2] - a[0]) - (b[2] - b[0])) < .3 and abs((a[3] - a[1]) - (b[3] - b[1])) < .3)
+        if votes:
+            (dx, dy), _ = votes.most_common(1)[0]
+            if math.hypot(dx, dy) >= 4:
+                left = unmatched(gone, [(s[0] - dx, s[1] - dy, s[2] - dx, s[3] - dy, s[4]) for s in added])
+                if len(left) <= max(2, len(gone) // 20): shift = (dx, dy)
+    if (gone or added) and not shift and _same_pixels(mp, cp, A, gone + added):
+        gone, added = [], []                                   # stored differently (re-export / re-plot), drawn the same: no edit
+    white = sum(1 for x in gone + added if x[4] == 'w')        # a white box drawn over the sheet = something covered up
+    return dict(n_old=len(old), n_new=len(new), gone=len(gone), new=len(added), white=white, shift=shift)
+
+def _same_pixels(mp, cp, A, segs, dpi=200):
+    """do the unmatched vectors draw the same picture on both sheets? (pdf re-exports split/merge lines differently)"""
+    try: import numpy as np
+    except ImportError: return False
+    x0 = min(min(s[0], s[2]) for s in segs) - 2; y0 = min(min(s[1], s[3]) for s in segs) - 2
+    x1 = max(max(s[0], s[2]) for s in segs) + 2; y1 = max(max(s[1], s[3]) for s in segs) + 2
+    box = fz.Rect(x0, y0, x1, y1) & mp.rect
+    if box.is_empty: return False
+    z = dpi / 72
+    def ink(page, rect, scale=1):
+        pm = page.get_pixmap(matrix=fz.Matrix(z / scale, z / scale), clip=rect, colorspace=fz.csGRAY, annots=False)
+        return np.frombuffer(pm.samples, np.uint8).reshape(pm.h, pm.w) < 160
+    a = ink(mp, box); b = ink(cp, A.rect(box) & cp.rect, A.s)
+    h, w = min(a.shape[0], b.shape[0]), min(a.shape[1], b.shape[1]); a, b = a[:h, :w], b[:h, :w]
+    def dil(m, n=2):
+        o = m.copy()
+        for _ in range(n):
+            t = o.copy(); t[1:] |= o[:-1]; t[:-1] |= o[1:]; t[:, 1:] |= o[:, :-1]; t[:, :-1] |= o[:, 1:]; o = t
+        return o
+    diff = (a & ~dil(b)).sum() + (b & ~dil(a)).sum()
+    return diff <= max(12, .002 * (a.sum() + b.sum()))
+
+
+def moved_only(mp, cp, r, A, reach=120, dpi=72):
+    """Is the marked content still there unchanged, just shifted (rows inserted/deleted above)?
+    Returns the shift in pt or None. Needs numpy; without it the check is skipped."""
+    try: import numpy as np
+    except ImportError: return None
+    z = dpi / 72
+    def ink(page, rect, scale=1):
+        pm = page.get_pixmap(matrix=fz.Matrix(z / scale, z / scale), clip=rect, colorspace=fz.csGRAY, annots=False)
+        return (np.frombuffer(pm.samples, np.uint8).reshape(pm.h, pm.w) < 160).astype(float)
+    def dil(m):
+        o = m.copy(); o[1:] = np.maximum(o[1:], m[:-1]); o[:-1] = np.maximum(o[:-1], m[1:])
+        t = o.copy(); o[:, 1:] = np.maximum(o[:, 1:], t[:, :-1]); o[:, :-1] = np.maximum(o[:, :-1], t[:, 1:]); return o
+    def corr(big, k):                                          # sum of big*k for every placement of k inside big
+        H, W_ = big.shape[0] + k.shape[0], big.shape[1] + k.shape[1]
+        c = np.fft.irfft2(np.fft.rfft2(big, (H, W_)) * np.conj(np.fft.rfft2(k, (H, W_))), (H, W_))
+        return c[:big.shape[0] - k.shape[0] + 1, :big.shape[1] - k.shape[1] + 1]
+    def one(t):                                                # 'same' / 'moved' (+shift) / 'edited' / None (blank)
+        a = ink(mp, t)
+        if a.size == 0 or a.mean() < .01: return None
+        W = A.rect(t + (-reach, -reach, reach, reach)) & cp.rect
+        b = ink(cp, W, A.s)
+        h, w = a.shape
+        if b.shape[0] < h or b.shape[1] < w: return ('edited',)
+        prec = corr(dil(b), a) / a.sum()                        # marked ink found in the revised spot
+        rec = corr(b, dil(a)) / np.maximum(corr(b, np.ones_like(a)), 1)   # revised ink explained by the marked ink
+        f = 2 * prec * rec / np.maximum(prec + rec, 1e-9)
+        y, x = np.unravel_index(f.argmax(), f.shape)
+        o = A.rect(t); oy, ox = (o.y0 - W.y0) * z / A.s, (o.x0 - W.x0) * z / A.s   # where "not moved" sits
+        here = f[int(np.clip(round(oy), 0, f.shape[0] - 1)), int(np.clip(round(ox), 0, f.shape[1] - 1))]
+        shift = math.hypot(y - oy, x - ox) / z
+        if here >= .85: return ('same',)
+        if f[y, x] >= .85 and shift >= 8 and here < .6: return ('moved', round(shift), (x - ox) / z * A.s, (y - oy) / z * A.s)
+        return ('edited',)
+    # big marks are checked in tiles: every tile must be unchanged or moved, none edited
+    T = 160; nx, ny = max(1, math.ceil(r.width / T)), max(1, math.ceil(r.height / T))
+    res = [one(fz.Rect(r.x0 + i * r.width / nx, r.y0 + j * r.height / ny, r.x0 + (i + 1) * r.width / nx, r.y0 + (j + 1) * r.height / ny))
+           for i in range(nx) for j in range(ny)]
+    res = [q for q in res if q]
+    if not res or any(q[0] == 'edited' for q in res): return None
+    mv = [q for q in res if q[0] == 'moved']
+    return mv[0][1:] if mv else None
+
 def compare(mk, cp, rect, A):
     mp = mk.page
     mw = [w for w in words_in(mp, rect) if not is_comment_word(w, mk)]
@@ -546,7 +749,7 @@ def main(mk_path, cand_path, out):
             cp = C[cidx[sn]]
         A = align(mp, cp)
         for k, (r, src) in enumerate(sorted(mk.regions, key=lambda x: (x[0].y0, x[0].x0))):
-            note = match_comment(mk, r)
+            note = match_comment(mk, r); why = ''; lw_done = False
             if src == 'comment-only':
                 status, txt, geo = 'REVIEW', None, None
             else:
@@ -564,13 +767,40 @@ def main(mk_path, cand_path, out):
                     status = 'CHANGED'                                   # words changed even if the picture barely did
                 elif status == 'DONE' or (geo is not None and geo >= .98): status = 'MISSED'   # identical drawing
                 else: status = 'CHANGED'                                 # edited: confirm it matches the note
-            tag = f'{sn}_{k + 1}'.replace('/', '-')
-            clip = (r + (-15, -15, 15, 15)) & mp.rect                # crops must stay on the sheet
+                lw = linework(mp, cp, r, A, drawn_marks=not mk.from_annots) if not (struck_here and mk.from_annots) and '?' not in note else None
+                if lw and has_image(mp, r): lw = None                    # pasted pictures are not vectors: fall back
+                moving = re.search(r'\b(move|relocate|shift)', note, re.I)
+                if lw and status in ('CHANGED', 'MISSED'):              # exact vector comparison decides when it can
+                    lw_done = True
+                    if lw['shift'] and not moving:
+                        status, why = 'MISSED', f"The same linework is {round(math.hypot(*lw['shift']))} pt away: it moved (rows added or removed nearby), it was not edited."
+                    elif lw['gone'] + lw['new'] == 0:
+                        status, why = 'MISSED', 'The drawing in this area is identical, line for line.'
+                    elif lw['white']:
+                        status, why = 'CHANGED', 'A white box now covers part of this area (content blanked out).'
+                    elif lw['gone'] + lw['new'] >= 2:
+                        status, why = 'CHANGED', f"Linework changed: {lw['gone']} items removed, {lw['new']} added."
+                    else:
+                        lw_done = False
+                if not lw_done and status == 'CHANGED' and not moving:
+                    mv = moved_only(mp, cp, r, A); sh = mv[0] if mv else None
+                    if sh: status, why = 'MISSED', f'The same content is {sh} pt away: it moved (rows added or removed nearby), it was not edited.'
+            tag = f'p{i + 1}_{sn}_{k + 1}'.replace('/', '-')
+            px, py = max(15, (220 - r.width) / 2), max(15, (150 - r.height) / 2)   # small marks: show some context
+            clip = (r + (-px, -py, px, py)) & mp.rect                # crops must stay on the sheet
             if clip.is_empty: clip = fz.Rect(r)
             mp.get_pixmap(dpi=110, clip=clip).save(f'{out}/img/{tag}_markup.png')
             cp.get_pixmap(matrix=fz.Matrix(110 / 72 / A.s, 110 / 72 / A.s), clip=(A.rect(clip) & cp.rect) or cp.rect).save(f'{out}/img/{tag}_cand.png')
+            ev = evidence(mk, cp, r, A) if status != 'REVIEW' else None
+            if status == 'MISSED' and why.startswith('The same content') and ev and ev['removed'] and not lw_done:
+                wide = (A.rect(r) + (mv[1], mv[2], mv[1], mv[2]) + (-4, -4, 4, 4)) & cp.rect   # are the words that left exactly where it moved to?
+                near = ''.join(re.sub(r'[^A-Z0-9.%/-]', '', w[4].upper()) for w in area_words(cp, wide, ev['src'] == 'ocr'))
+                if any(t not in near for t in ev['removed']): why = ''         # no: it was an edit, not a move
+            if status == 'MISSED' and not why and not lw_done and ev and ev['removed'] and ev['added']:
+                status = 'CHANGED'                                       # a value was swapped: tiny on the picture, real on the sheet
+                why = f"text changed: {', '.join(ev['removed'][:4])} -> {', '.join(ev['added'][:4])}"
             nc, ncw = note_check(mk, cp, r, A, note) if status in ('CHANGED', 'PARTIAL', 'DONE') else ('', '')
-            rows.append(dict(sheet=sn, n=k + 1, status=status, text=txt, geom=geo, comment=note,
+            rows.append(dict(sheet=sn, n=k + 1, status=status, why=why, evidence=ev, text=txt, geom=geo, comment=note,
                              note_check=nc, note_why=ncw,
                              source='pdf comments' if mk.from_annots else 'drawn markup',
                              rect=[round(v) for v in r], tag=tag, page=i,
@@ -602,9 +832,9 @@ def write_log(rows, out, mk, cand):
     import csv
     with open(out + '/backcheck-log.csv', 'w', newline='', encoding='utf-8-sig') as f:
         w = csv.writer(f)
-        w.writerow(['Sheet', 'Markup #', 'Reviewer comment', 'Tool result', 'Why', 'Note check (rules)', 'Note check why', "Claude's view", 'Checked by', 'Date', 'Accepted (Y/N)', 'Notes'])
+        w.writerow(['Sheet', 'Markup #', 'Reviewer comment', 'Tool result', 'Why', 'Note check (rules)', 'Note check why', 'Done as asked?', 'Verdict why', "Claude's view", 'Checked by', 'Date', 'Accepted (Y/N)', 'Notes'])
         for r in rows:
-            w.writerow([r['sheet'], r['n'], r.get('comment', ''), r['status'], r.get('why', ''), r.get('note_check', ''), r.get('note_why', ''), r.get('claude_view', ''), '', '', '', ''])
+            w.writerow([r['sheet'], r['n'], r.get('comment', ''), r['status'], r.get('why', ''), r.get('note_check', ''), r.get('note_why', ''), r.get('verdict', ''), r.get('verdict_why', ''), r.get('claude_view', ''), '', '', '', ''])
     # printable PDF log: one block per markup with both crops and a sign-off line
     doc = fz.open(); W, H = 612, 792; y = H
     def page():
@@ -659,13 +889,13 @@ def write_dashboard(rows, out, mk, cand):
             p = M[pg]
             if p.rotation: p.remove_rotation()
             z = 900 / max(p.rect.width, p.rect.height)
-            sheets[pg] = dict(img='data:image/png;base64,' + base64.b64encode(p.get_pixmap(matrix=fz.Matrix(z, z)).tobytes('png')).decode(),
+            sheets[pg] = dict(img='data:image/png;base64,' + base64.b64encode(p.get_pixmap(matrix=fz.Matrix(z, z), annots=False).tobytes('png')).decode(),
                               w=p.rect.width, h=p.rect.height)
     except Exception:
         pass
     items = [dict(id=i, sheet=str(r['sheet']), n=r['n'], status=r['status'], comment=str(r.get('comment', '')),
                   why=r.get('why', ''), note=r.get('note_check', ''), note_why=r.get('note_why', ''),
-                  claude=r.get('claude_view', ''), rect=r.get('rect'), page=r.get('page'),
+                  claude=r.get('claude_view', ''), verdict=r.get('verdict', ''), verdict_why=r.get('verdict_why', ''), rect=r.get('rect'), page=r.get('page'),
                   text=r.get('text'), geom=r.get('geom'),
                   a=b64(f'{out}/img/{r["tag"]}_markup.png') if r.get('tag') else '',
                   b=b64(f'{out}/img/{r["tag"]}_cand.png') if r.get('tag') else '') for i, r in enumerate(rows)]
@@ -674,11 +904,100 @@ def write_dashboard(rows, out, mk, cand):
     tpl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dashboard.html'), encoding='utf-8').read()
     open(out + '/dashboard.html', 'w', encoding='utf-8').write(tpl.replace('/*DATA*/null', data))
 
+# ----------------------------------------------------------------------------- verdict: was it done EXACTLY as asked?
+VERDICTS = ['DONE AS ASKED', 'NOT AS ASKED', 'PARTLY', "CAN'T TELL"]
+VERIFY_PROMPT = """You are a drawing checker doing a redline back-check.
+A reviewer marked an area of the OLD sheet with a comment. The drafter issued a REVISED sheet.
+Image 1 = the marked-up OLD sheet (the reviewer's box is red). Image 2 = the same area on the REVISED sheet.
+Reviewer comment: {comment}
+Tool measurements: {status}. {why}
+Words in the area before: {before}
+Words in the area after: {after}
+Words gone: {removed}
+Words new: {added}
+(Word lists come from the PDF text or OCR; OCR can misread characters - trust the images over the lists.)
+
+Decide whether the revised sheet does EXACTLY what the comment asks, in that area:
+- DONE AS ASKED: the requested change is visibly there and nothing contradicts it (right value, right text, right thing removed/added).
+- NOT AS ASKED: the area was not changed, or was changed but differently from what was asked (wrong value, wrong text, wrong thing).
+- PARTLY: some of the request is done, some is not.
+- CAN'T TELL: the comment is too vague to check against the images (e.g. "updated grading" with no target), or the images cannot show it.
+Content that only shifted position (rows added/removed nearby) is not an edit.
+Judge ONLY the thing the comment names. Other red boxes in the picture are other markups: ignore them and any changes inside them.
+First write read_before / read_after: the text and values you read yourself in the marked area of each image (you are the OCR; the word lists above are only a hint).
+Reason: one plain sentence a drafter understands, naming the values/text you compared."""
+
+def _judge_api(client, model, schema, imgs, text):
+    import anthropic, base64
+    img = lambda f: {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                  "data": base64.standard_b64encode(open(f, 'rb').read()).decode()}}
+    try:
+        resp = client.messages.create(
+            model=model, max_tokens=2000, output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
+            messages=[{"role": "user", "content": [img(imgs[0]), img(imgs[1]), {"type": "text", "text": text}]}])
+    except anthropic.APIError as e:
+        print('  API error:', e); return None
+    if resp.stop_reason != 'end_turn': return None
+    return json.loads(next(b.text for b in resp.content if b.type == 'text'))
+
+def _judge_cli(schema, imgs, text, model=None):
+    """no API key: use the Claude Code CLI the user is already signed in to (stripped-down, Read tool only)"""
+    import subprocess, shutil
+    exe = shutil.which('claude')
+    if not exe: return None
+    if exe.lower().endswith(('.cmd', '.bat')):                   # npm wrapper goes through cmd.exe, which mangles quotes: call the real exe
+        real = os.path.join(os.path.dirname(exe), 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
+        if os.path.exists(real): exe = real
+    d = os.path.dirname(os.path.abspath(imgs[0]))
+    prompt = (f'Read the two images {os.path.basename(imgs[0])} (image 1) and {os.path.basename(imgs[1])} (image 2) '
+              f'in the current folder, then answer. ' + text)
+    cmd = [exe, '-p', '--tools', 'Read', '--allowedTools', 'Read', '--setting-sources', '', '--strict-mcp-config',
+           '--no-session-persistence', '--system-prompt', 'You check drawing redlines for a drafting office. Be exact about values and text.',
+           '--output-format', 'json', '--json-schema', json.dumps(schema)] + (['--model', model] if model else [])
+    try:
+        out = subprocess.run(cmd, cwd=d, input=prompt, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600).stdout
+        return json.loads(out).get('structured_output')
+    except Exception as e:
+        print('  claude CLI failed:', e); return None
+
+def verify(out, model=None):
+    """a verdict for every checked markup: done EXACTLY as asked? writes verdict + verdict_why into result.json.
+    Uses the Anthropic API when a key / `ant auth login` is set up, else the signed-in Claude Code CLI."""
+    client = None
+    try:
+        import anthropic
+        client = anthropic.Anthropic(); client.models.list(limit=1)          # are there credentials?
+    except Exception:
+        client = None
+    print('verdicts via', 'Anthropic API' if client else 'Claude Code CLI')
+    rows = json.load(open(out + '/result.json'))
+    schema = {"type": "object", "additionalProperties": False, "required": ["read_before", "read_after", "verdict", "reason"],
+              "properties": {"read_before": {"type": "string"}, "read_after": {"type": "string"},
+                             "verdict": {"type": "string", "enum": VERDICTS}, "reason": {"type": "string"}}}
+    for r in rows:
+        if not r.get('tag') or r['status'] == 'REVIEW' or r.get('verdict'): continue      # already judged: keep
+        if r['status'] == 'NO EDIT FOUND' and not r.get('why'):
+            r['verdict'], r['verdict_why'] = 'NOT AS ASKED', 'Nothing changed in the marked area.'; continue
+        ev = r.get('evidence') or {}
+        text = VERIFY_PROMPT.format(comment=r.get('comment', ''), status=r['status'], why=r.get('why', ''),
+                                    before=ev.get('before', '-'), after=ev.get('after', '-'),
+                                    removed=', '.join(ev.get('removed', [])) or '-', added=', '.join(ev.get('added', [])) or '-')
+        imgs = [f'{out}/img/{r["tag"]}_markup.png', f'{out}/img/{r["tag"]}_cand.png']
+        v = _judge_api(client, model or 'claude-opus-5-5', schema, imgs, text) if client else _judge_cli(schema, imgs, text, model)
+        if not v: print(r['tag'], 'no verdict'); continue
+        r['verdict'], r['verdict_why'] = v['verdict'], v['reason']
+        r['claude_read'] = dict(before=v.get('read_before', ''), after=v.get('read_after', ''))   # Claude's reading replaces OCR
+        json.dump(rows, open(out + '/result.json', 'w'), indent=1, default=str)      # save as we go
+        print(r['tag'], v['verdict'], '-', v['reason'].encode('ascii', 'replace').decode())
+    json.dump(rows, open(out + '/result.json', 'w'), indent=1, default=str)
+
 MODE = 'instructions'
 if __name__ == '__main__':
     a = sys.argv[1:]
     if '--as-revised' in a:      # markups drawn on a copy that already shows the new design (e.g. Seattle)
         a.remove('--as-revised'); MODE = 'as-revised'
+    if a and a[0] == '--verify':  # Claude judges each markup: done exactly as asked? (needs `pip install anthropic` + a key)
+        verify(a[1]); a = ['--relog', a[1]]
     if a and a[0] == '--relog':  # rebuild report + log after Claude's views were written into result.json
         o = a[1]; rows = json.load(open(o + '/result.json')); m = json.load(open(o + '/run.json'))
         write_log(rows, o, m['markup'], m['revised']); write_html(rows, o, m['markup'], m['revised'])
